@@ -1,0 +1,1680 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>스마트 영수증 경비 정산 & 지출 관리 (Money)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+    @media (min-width: 768px) {
+      input, select, textarea {
+        font-size: 0.875rem !important;
+      }
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .safe-bottom {
+      padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="pb-24 md:pb-12">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="receipt" class="w-5 h-5"></i>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">영수증 AI 경비 정산</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">영수증 자동 인식 · 구글 시트 연동 · 엑셀 리포트</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="openSheetModal()" id="sheetStatusBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition min-h-[40px]" title="구글 시트 웹 앱 URL 설정">
+          <span id="sheetStatusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span class="hidden sm:inline">구글 시트 연동</span>
+          <span class="sm:hidden">시트</span>
+        </button>
+        <button onclick="openApiModal()" id="apiStatusBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition min-h-[40px]">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span class="hidden sm:inline">Gemini API</span>
+          <span class="sm:hidden">AI</span>
+        </button>
+        <button onclick="loadSampleData()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition min-h-[40px]">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span>샘플 데모</span>
+        </button>
+        <button onclick="exportToExcel()" class="hidden md:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition min-h-[40px]">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>엑셀 내보내기</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Notice & Google Sheet Sync Status Bar -->
+  <div class="bg-slate-800 text-slate-200 text-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="info" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+        <span>로컬 브라우저 저장소에 자동 저장되며, 구글 앱 스크립트 URL 연결 시 <strong>구글 시트 실시간 동기화</strong>도 지원합니다.</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="syncStatusText" class="text-emerald-300 font-medium">로컬 저장 모드</span>
+        <button onclick="syncWithGoogleSheet(true)" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold transition">지금 동기화</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+
+    <!-- Top Action & Upload Section -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-8">
+        <div id="dropZone" class="relative border-2 border-dashed border-indigo-300 hover:border-indigo-500 bg-white rounded-2xl p-5 sm:p-6 transition cursor-pointer group">
+          <input type="file" id="receiptInput" accept="image/*" multiple class="hidden" onchange="handleFiles(this.files)" />
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-4 text-center sm:text-left">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                <i data-lucide="scan-line" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">영수증 이미지 업로드 또는 카메라 촬영</h2>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">가맹점명, 거래일시, 금액, 부가세, 지출 항목을 AI가 추출하고 자동 기록합니다.</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 w-full sm:w-auto justify-center shrink-0">
+              <button type="button" onclick="event.stopPropagation(); document.getElementById('receiptInput').click();" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition min-h-[44px]">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>영수증 스캔</span>
+              </button>
+              <button type="button" onclick="event.stopPropagation(); openManualModal();" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-semibold transition min-h-[44px]">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>직접 입력</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Processing Progress Overlay -->
+          <div id="processingBar" class="hidden mt-4 pt-4 border-t border-slate-100">
+            <div class="flex items-center justify-between text-xs font-medium text-indigo-700 mb-1.5">
+              <span id="processingStatusText" class="flex items-center gap-2">
+                <svg class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                영수증 분석 중...
+              </span>
+              <span id="processingCountText">0 / 0</span>
+            </div>
+            <div class="w-full bg-indigo-100 rounded-full h-2 overflow-hidden">
+              <div id="processingProgress" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary KPI Cards -->
+      <div class="lg:col-span-4 grid grid-cols-2 gap-3">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500">
+            <span class="text-xs font-medium">조회 기간 총 지출</span>
+            <i data-lucide="wallet" class="w-4 h-4 text-indigo-500"></i>
+          </div>
+          <div class="mt-2">
+            <div id="kpiTotalAmount" class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">0원</div>
+            <div id="kpiTotalCount" class="text-xs text-slate-500 mt-0.5">총 0건</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500">
+            <span class="text-xs font-medium">부가세(VAT) 합계</span>
+            <i data-lucide="percent" class="w-4 h-4 text-emerald-500"></i>
+          </div>
+          <div class="mt-2">
+            <div id="kpiTotalVat" class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">0원</div>
+            <div id="kpiTopCategory" class="text-xs text-slate-500 mt-0.5 truncate">최다 항목: -</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Recent AI Extraction Review Banner -->
+    <section id="reviewSection" class="hidden bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold">✓</span>
+          <h3 class="text-sm sm:text-base font-bold text-indigo-950">방금 추출된 영수증 검수 (항목 및 금액을 바로 수정할 수 있습니다)</h3>
+        </div>
+        <button onclick="closeReviewSection()" class="text-xs font-medium text-indigo-700 hover:text-indigo-900 px-2.5 py-1 rounded-lg bg-white border border-indigo-200">
+          검수 완료 닫기
+        </button>
+      </div>
+      <div id="reviewCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 sm:px-6 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-sm sm:text-base font-bold text-slate-900">지출 분석 차트</h3>
+        </div>
+        <button onclick="toggleCharts()" id="toggleChartBtn" class="text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100">
+          <span id="toggleChartLabel">차트 접기</span>
+          <i data-lucide="chevron-up" id="toggleChartIcon" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="chartsBody" class="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 flex flex-col">
+          <h4 class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">지출 항목별 비중</h4>
+          <div class="relative h-60 w-full flex items-center justify-center">
+            <canvas id="categoryChart"></canvas>
+          </div>
+        </div>
+        <div class="lg:col-span-7 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-xs font-semibold text-slate-500 uppercase tracking-wider">기간별 지출 추이</h4>
+            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+              <button type="button" onclick="setTrendMode('daily')" id="trendDailyBtn" class="px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm">일별</button>
+              <button type="button" onclick="setTrendMode('monthly')" id="trendMonthlyBtn" class="px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">월별</button>
+            </div>
+          </div>
+          <div class="relative h-60 w-full">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Table/Card List Section -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- Filter Toolbar -->
+      <div class="p-4 sm:p-5 border-b border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-base font-bold text-slate-900">지출 내역 목록</h3>
+            <span id="filteredBadge" class="px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">0건</span>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none min-h-[38px]">
+              <input type="checkbox" id="groupByDateToggle" onchange="renderAll()" class="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
+              <span>날짜별 소계 보기</span>
+            </label>
+            <button onclick="deleteSelected()" id="deleteSelectedBtn" class="hidden inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 min-h-[38px]">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>선택 삭제 (<span id="selectedCount">0</span>)</span>
+            </button>
+            <button onclick="clearAllData()" class="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 min-h-[38px]">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>전체 초기화</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filters Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">월별 조회</label>
+            <input type="month" id="filterMonth" onchange="onMonthFilterChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[42px]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">특정 일자</label>
+            <input type="date" id="filterDate" onchange="onDateFilterChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[42px]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">지출 항목</label>
+            <select id="filterCategory" onchange="renderAll()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[42px]">
+              <option value="ALL">전체 항목</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">정렬 기준</label>
+            <select id="sortOrder" onchange="renderAll()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[42px]">
+              <option value="date_desc">거래일시 최신순</option>
+              <option value="date_asc">거래일시 과거순</option>
+              <option value="amount_desc">금액 높은순</option>
+              <option value="amount_asc">금액 낮은순</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">가맹점 / 메모 검색</label>
+            <div class="relative">
+              <input type="text" id="filterSearch" oninput="renderAll()" placeholder="가맹점명 검색..." class="w-full rounded-xl border border-slate-300 pl-9 pr-8 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[42px]" />
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <button type="button" onclick="resetFilters()" class="text-xs text-slate-400 hover:text-slate-600 absolute right-2.5 top-1/2 -translate-y-1/2" title="필터 초기화">✕</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Table View -->
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <th class="py-3.5 px-4 w-10">
+                <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)" class="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
+              </th>
+              <th class="py-3.5 px-3">거래 일시</th>
+              <th class="py-3.5 px-3">지출 항목</th>
+              <th class="py-3.5 px-3">가맹점명</th>
+              <th class="py-3.5 px-3">품목/메모</th>
+              <th class="py-3.5 px-3 text-right">공급가액</th>
+              <th class="py-3.5 px-3 text-right">부가세(VAT)</th>
+              <th class="py-3.5 px-3 text-right">합계 금액</th>
+              <th class="py-3.5 px-4 text-center w-24">관리</th>
+            </tr>
+          </thead>
+          <tbody id="desktopTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+        </table>
+      </div>
+
+      <!-- Mobile Card List View -->
+      <div id="mobileCardList" class="md:hidden divide-y divide-slate-100"></div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden py-16 px-4 text-center">
+        <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="receipt" class="w-7 h-7"></i>
+        </div>
+        <h4 class="text-base font-bold text-slate-800">등록된 지출 내역이 없습니다</h4>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1 max-w-md mx-auto">상단의 <strong>영수증 스캔</strong> 버튼으로 영수증을 올리거나, <strong>직접 입력</strong> 또는 <strong>샘플 데모</strong>를 눌러 시작해보세요.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Fixed Bottom Action Bar -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-3 pt-2 safe-bottom shadow-lg">
+    <div class="grid grid-cols-3 gap-2">
+      <button onclick="document.getElementById('receiptInput').click()" class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-indigo-600 text-white font-semibold text-xs active:scale-95 transition">
+        <i data-lucide="camera" class="w-4 h-4 mb-0.5"></i>
+        <span>영수증 스캔</span>
+      </button>
+      <button onclick="openManualModal()" class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-slate-100 text-slate-800 font-semibold text-xs active:scale-95 transition">
+        <i data-lucide="plus-circle" class="w-4 h-4 mb-0.5 text-indigo-600"></i>
+        <span>직접 입력</span>
+      </button>
+      <button onclick="exportToExcel()" class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-emerald-600 text-white font-semibold text-xs active:scale-95 transition">
+        <i data-lucide="file-spreadsheet" class="w-4 h-4 mb-0.5"></i>
+        <span>엑셀 저장</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Add / Edit Expense Modal -->
+  <div id="expenseModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden animate-fade-in">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="modalTitle" class="text-base font-bold text-slate-900">지출 내역 직접 입력</h3>
+        <button onclick="closeExpenseModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="expenseForm" onsubmit="saveExpenseForm(event)" class="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+        <input type="hidden" id="editId" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">가맹점명 <span class="text-rose-500">*</span></label>
+            <input type="text" id="fieldMerchant" required placeholder="예: 스타벅스 강남점" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">지출 항목 <span class="text-rose-500">*</span></label>
+            <select id="fieldCategory" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">거래 일자 <span class="text-rose-500">*</span></label>
+            <input type="date" id="fieldDate" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">거래 시간</label>
+            <input type="time" id="fieldTime" value="12:00" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">합계 금액 (원) <span class="text-rose-500">*</span></label>
+            <input type="text" inputmode="numeric" id="fieldAmount" required oninput="onAmountInput(this)" placeholder="예: 15,000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-semibold text-slate-700">부가세 VAT (원)</label>
+              <button type="button" onclick="autoCalcVat()" class="text-[11px] text-indigo-600 hover:underline font-medium">10% 자동계산</button>
+            </div>
+            <input type="text" inputmode="numeric" id="fieldVat" oninput="formatNumberInput(this)" placeholder="자동 또는 직접 입력" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">주요 품목 / 경비 정산 메모</label>
+          <input type="text" id="fieldMemo" placeholder="예: 팀 점심 식대, 거래처 미팅 커피 등" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeExpenseModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 min-h-[44px]">취소</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm min-h-[44px]">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Google Sheet Web App URL Setup Modal -->
+  <div id="sheetModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
+          <h3 class="text-base font-bold text-slate-900">구글 시트 연동 설정 (선택 사항)</h3>
+        </div>
+        <button onclick="closeSheetModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          연동하지 않아도 모든 기능은 브라우저에 안전하게 저장됩니다. Google Apps Script를 배포한 경우에만 <strong>웹 앱 URL (https://script.google.com/macros/s/.../exec)</strong>을 입력하세요.
+        </p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Google Apps Script Web App URL</label>
+          <input type="text" id="sheetUrlInput" placeholder="https://script.google.com/macros/s/..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 min-h-[44px]" />
+        </div>
+        <div class="flex items-center justify-between text-xs pt-1">
+          <button type="button" onclick="loadFromGoogleSheet()" class="text-emerald-700 font-semibold hover:underline flex items-center gap-1">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>구글 시트에서 데이터 가져오기</span>
+          </button>
+          <button type="button" onclick="clearSheetUrl()" class="text-rose-600 hover:underline">연동 해제</button>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeSheetModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold min-h-[44px]">닫기</button>
+          <button type="button" onclick="saveSheetUrl()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold min-h-[44px]">저장 및 동기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gemini API Key Setup Modal -->
+  <div id="apiModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="key-round" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-base font-bold text-slate-900">Gemini API 키 설정</h3>
+        </div>
+        <button onclick="closeApiModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          영수증 이미지 AI 자동 인식을 위해 Google AI Studio에서 발급받은 <strong>Gemini API 키</strong>를 입력하세요. (직접 입력이나 샘플 데모는 키 없이도 작동합니다.)
+        </p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key</label>
+          <input type="password" id="apiKeyInput" placeholder="AIzaSy..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[44px]" />
+        </div>
+        <div class="flex items-center justify-between text-xs">
+          <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline font-medium inline-flex items-center gap-1">
+            <span>Google AI Studio에서 키 발급받기</span>
+            <i data-lucide="external-link" class="w-3 h-3"></i>
+          </a>
+          <button type="button" onclick="clearApiKey()" class="text-rose-600 hover:underline">저장된 키 삭제</button>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeApiModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold min-h-[44px]">닫기</button>
+          <button type="button" onclick="saveApiKey()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold min-h-[44px]">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-20 right-4 z-50 transform transition-all duration-300 translate-x-full opacity-0 pointer-events-none">
+    <div class="bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 max-w-sm">
+      <span id="toastIcon">✅</span>
+      <span id="toastMsg">처리되었습니다.</span>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. Constants & State
+    // ==========================================
+    const CATEGORIES = [
+      '식비', '카페·간식', '교통', '생활용품', '의료·건강',
+      '교육·도서', '문화·여가', '의류·미용', '통신', '주거·공과금', '기타'
+    ];
+
+    const CATEGORY_COLORS = {
+      '식비': { bg: '#fef3c7', text: '#b45309', chart: '#f59e0b' },
+      '카페·간식': { bg: '#ffedd5', text: '#c2410c', chart: '#f97316' },
+      '교통': { bg: '#dbeafe', text: '#1d4ed8', chart: '#3b82f6' },
+      '생활용품': { bg: '#dcfce7', text: '#15803d', chart: '#22c55e' },
+      '의료·건강': { bg: '#ffe4e6', text: '#be123c', chart: '#f43f5e' },
+      '교육·도서': { bg: '#e0e7ff', text: '#4338ca', chart: '#6366f1' },
+      '문화·여가': { bg: '#f3e8ff', text: '#7e22ce', chart: '#a855f7' },
+      '의류·미용': { bg: '#fce7f3', text: '#be185d', chart: '#ec4899' },
+      '통신': { bg: '#cffafe', text: '#0e7490', chart: '#06b6d4' },
+      '주거·공과금': { bg: '#ccfbf1', text: '#0f766e', chart: '#14b8a6' },
+      '기타': { bg: '#f1f5f9', text: '#475569', chart: '#64748b' }
+    };
+
+    const STORAGE_KEY = 'money_receipt_expenses_v2';
+    const API_KEY_STORAGE = 'money_gemini_api_key';
+    const SHEET_URL_STORAGE = 'money_google_sheet_webapp_url';
+
+    let expenses = [];
+    let selectedIds = new Set();
+    let recentExtractedIds = [];
+    let trendMode = 'daily';
+    let categoryChartInstance = null;
+    let trendChartInstance = null;
+
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+    }
+
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    }
+
+    // ==========================================
+    // 2. Initialization
+    // ==========================================
+    document.addEventListener('DOMContentLoaded', () => {
+      populateCategoryDropdowns();
+      loadFromStorage();
+      updateApiStatusUI();
+      updateSheetStatusUI();
+      setupDragAndDrop();
+      renderAll();
+      refreshIcons();
+
+      if (getGoogleSheetUrl() && window.location.protocol.startsWith('http')) {
+        loadFromGoogleSheet(false);
+      }
+    });
+
+    function populateCategoryDropdowns() {
+      const filterSelect = document.getElementById('filterCategory');
+      const modalSelect = document.getElementById('fieldCategory');
+
+      CATEGORIES.forEach(cat => {
+        const opt1 = document.createElement('option');
+        opt1.value = cat;
+        opt1.textContent = cat;
+        filterSelect.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = cat;
+        opt2.textContent = cat;
+        modalSelect.appendChild(opt2);
+      });
+    }
+
+    function loadFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          expenses = JSON.parse(raw);
+        }
+      } catch (e) {
+        console.error('LocalStorage load error:', e);
+        expenses = [];
+      }
+    }
+
+    function saveToStorage() {
+      try {
+        const sanitized = expenses.map(item => ({
+          id: item.id,
+          merchant: String(item.merchant || '').trim(),
+          date: String(item.date || ''),
+          time: String(item.time || '12:00'),
+          amount: Number(item.amount) || 0,
+          vat: Number(item.vat) || 0,
+          category: CATEGORIES.includes(item.category) ? item.category : '기타',
+          memo: String(item.memo || '').trim(),
+          source: item.source || 'manual'
+        }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+        expenses = sanitized;
+        if (getGoogleSheetUrl()) {
+          syncWithGoogleSheet(false);
+        }
+      } catch (e) {
+        showToast('브라우저 저장 용량이 부족합니다.', '⚠️');
+      }
+    }
+
+    // ==========================================
+    // 3. Google Sheet Integration (Optional)
+    // ==========================================
+    function getGoogleSheetUrl() {
+      return localStorage.getItem(SHEET_URL_STORAGE) || '';
+    }
+
+    function updateSheetStatusUI() {
+      const url = getGoogleSheetUrl();
+      const dot = document.getElementById('sheetStatusDot');
+      const statusText = document.getElementById('syncStatusText');
+      if (url) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        if (statusText) statusText.textContent = '구글 시트 연동됨';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        if (statusText) statusText.textContent = '로컬 저장 모드';
+      }
+    }
+
+    function openSheetModal() {
+      document.getElementById('sheetUrlInput').value = getGoogleSheetUrl();
+      document.getElementById('sheetModal').classList.remove('hidden');
+    }
+
+    function closeSheetModal() {
+      document.getElementById('sheetModal').classList.add('hidden');
+    }
+
+    function saveSheetUrl() {
+      const val = document.getElementById('sheetUrlInput').value.trim();
+      if (!val || !val.startsWith('http')) {
+        showToast('올바른 웹 앱 URL을 입력해주세요.', '⚠️');
+        return;
+      }
+      localStorage.setItem(SHEET_URL_STORAGE, val);
+      updateSheetStatusUI();
+      closeSheetModal();
+      showToast('구글 시트 연동 URL이 저장되었습니다.', '✅');
+      loadFromGoogleSheet(true);
+    }
+
+    function clearSheetUrl() {
+      localStorage.removeItem(SHEET_URL_STORAGE);
+      document.getElementById('sheetUrlInput').value = '';
+      updateSheetStatusUI();
+      showToast('구글 시트 연동이 해제되었습니다.', '🗑️');
+    }
+
+    async function syncWithGoogleSheet(showAlert = false) {
+      const url = getGoogleSheetUrl();
+      if (!url) {
+        if (showAlert) openSheetModal();
+        return;
+      }
+
+      const statusText = document.getElementById('syncStatusText');
+      if (statusText) statusText.textContent = '동기화 중...';
+
+      try {
+        const payload = { action: 'sync', data: expenses };
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (statusText) statusText.textContent = '시트 동기화 완료';
+        if (showAlert) showToast('구글 시트에 데이터가 성공적으로 동기화되었습니다.', '📊');
+      } catch (err) {
+        console.error('Google Sheet Sync Error:', err);
+        if (statusText) statusText.textContent = '동기화 실패';
+        if (showAlert) showToast('구글 시트 동기화 중 오류가 발생했습니다.', '❌');
+      }
+    }
+
+    async function loadFromGoogleSheet(showAlert = true) {
+      const url = getGoogleSheetUrl();
+      if (!url) {
+        if (showAlert) openSheetModal();
+        return;
+      }
+
+      if (showAlert) showToast('구글 시트에서 데이터를 불러오는 중...', '⏳');
+      try {
+        const res = await fetch(`${url}?action=get`, { method: 'GET', mode: 'cors' });
+        const json = await res.json();
+        if (json.status === 'success' && Array.isArray(json.data)) {
+          expenses = json.data;
+          saveToStorage();
+          renderAll();
+          if (showAlert) showToast(`구글 시트에서 ${expenses.length}건의 내역을 불러왔습니다.`, '📥');
+          closeSheetModal();
+        } else {
+          throw new Error(json.message || '데이터 형식 오류');
+        }
+      } catch (err) {
+        console.error('Load from sheet error:', err);
+        if (showAlert) showToast('구글 시트 가져오기 실패. 웹 앱 배포 권한을 확인하세요.', '⚠️');
+      }
+    }
+
+    // ==========================================
+    // 4. Gemini API Configuration & Receipt OCR
+    // ==========================================
+    function getGeminiApiKey() {
+      return localStorage.getItem(API_KEY_STORAGE) || '';
+    }
+
+    function updateApiStatusUI() {
+      const key = getGeminiApiKey();
+      const dot = document.getElementById('apiStatusDot');
+      dot.className = key ? 'w-2 h-2 rounded-full bg-emerald-500' : 'w-2 h-2 rounded-full bg-amber-500';
+    }
+
+    function openApiModal() {
+      document.getElementById('apiKeyInput').value = getGeminiApiKey();
+      document.getElementById('apiModal').classList.remove('hidden');
+    }
+
+    function closeApiModal() {
+      document.getElementById('apiModal').classList.add('hidden');
+    }
+
+    function saveApiKey() {
+      const val = document.getElementById('apiKeyInput').value.trim();
+      if (!val) {
+        showToast('API 키를 입력해주세요.', '⚠️');
+        return;
+      }
+      localStorage.setItem(API_KEY_STORAGE, val);
+      updateApiStatusUI();
+      closeApiModal();
+      showToast('Gemini API 키가 저장되었습니다.', '✅');
+    }
+
+    function clearApiKey() {
+      localStorage.removeItem(API_KEY_STORAGE);
+      document.getElementById('apiKeyInput').value = '';
+      updateApiStatusUI();
+      showToast('저장된 API 키가 삭제되었습니다.', '🗑️');
+    }
+
+    function setupDragAndDrop() {
+      const dropZone = document.getElementById('dropZone');
+      dropZone.addEventListener('click', () => document.getElementById('receiptInput').click());
+
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.add('border-indigo-600', 'bg-indigo-50/40');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evt => {
+        dropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.remove('border-indigo-600', 'bg-indigo-50/40');
+        });
+      });
+
+      dropZone.addEventListener('drop', e => {
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          handleFiles(files);
+        }
+      });
+    }
+
+    async function handleFiles(fileList) {
+      const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      if (files.length === 0) {
+        showToast('영수증 이미지 파일(JPG, PNG 등)만 업로드할 수 있습니다.', '⚠️');
+        return;
+      }
+
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) {
+        openApiModal();
+        showToast('영수증 자동 인식을 위해 먼저 Gemini API 키를 설정해주세요.', '🔑');
+        return;
+      }
+
+      const bar = document.getElementById('processingBar');
+      const statusText = document.getElementById('processingStatusText');
+      const countText = document.getElementById('processingCountText');
+      const progress = document.getElementById('processingProgress');
+
+      bar.classList.remove('hidden');
+      recentExtractedIds = [];
+      let successCount = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        countText.textContent = `${i + 1} / ${files.length}`;
+        progress.style.width = `${Math.round(((i) / files.length) * 100)}%`;
+        statusText.innerHTML = `
+          <svg class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          <span>"${escapeHtml(file.name)}" 분석 중...</span>
+        `;
+
+        try {
+          const resizedBase64 = await resizeImageToBase64(file, 1280);
+          const extracted = await callGeminiReceiptOCR(apiKey, resizedBase64);
+
+          const newRecord = {
+            id: 'exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            merchant: extracted.merchant || '상호명 미확인',
+            date: normalizeDate(extracted.date),
+            time: normalizeTime(extracted.time),
+            amount: Math.max(0, Math.round(Number(extracted.amount) || 0)),
+            vat: Math.max(0, Math.round(Number(extracted.vat) || 0)),
+            category: CATEGORIES.includes(extracted.category) ? extracted.category : '기타',
+            memo: extracted.memo || '',
+            source: 'ai'
+          };
+
+          if (newRecord.vat === 0 && newRecord.amount > 0) {
+            newRecord.vat = Math.round(newRecord.amount - (newRecord.amount / 1.1));
+          }
+
+          expenses.unshift(newRecord);
+          recentExtractedIds.push(newRecord.id);
+          successCount++;
+        } catch (err) {
+          console.error('OCR Error:', err);
+          showToast(`"${file.name}" 분석 실패: ${err.message}`, '❌');
+        }
+      }
+
+      progress.style.width = '100%';
+      setTimeout(() => {
+        bar.classList.add('hidden');
+        document.getElementById('receiptInput').value = '';
+      }, 600);
+
+      if (successCount > 0) {
+        saveToStorage();
+        renderReviewCards();
+        renderAll();
+        showToast(`영수증 ${successCount}건이 추출되어 저장되었습니다.`, '✅');
+      }
+    }
+
+    function resizeImageToBase64(file, maxDim = 1280) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const img = new Image();
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            resolve(dataUrl.split(',')[1]);
+          };
+          img.onerror = () => reject(new Error('이미지 로드 실패'));
+          img.src = e.target.result;
+        };
+        reader.onerror = () => reject(new Error('파일 읽기 오류'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function callGeminiReceiptOCR(apiKey, base64Jpeg) {
+      const todayStr = getTodayISO();
+      const prompt = `당신은 한국 영수증 및 카드 전표 회계 정산 전문가입니다.
+첨부된 영수증 이미지에서 다음 정보를 JSON으로 추출하세요.
+- merchant: 가맹점명(지점명 포함)
+- date: 거래일자 (YYYY-MM-DD, 오늘 ${todayStr} 기준 추론)
+- time: 거래시간 (HH:mm, 없으면 "12:00")
+- amount: 합계 금액 (숫자만)
+- vat: 부가세 VAT (숫자만, 없으면 합계의 1/11 반올림)
+- category: 다음 11개 항목 중 정확히 하나 선택: ["식비", "카페·간식", "교통", "생활용품", "의료·건강", "교육·도서", "문화·여가", "의류·미용", "통신", "주거·공과금", "기타"]
+- memo: 주요 품목 요약 (15자 이내)`;
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }
+            ]
+          }],
+          generationConfig: {
+            response_mime_type: 'application/json',
+            response_schema: {
+              type: 'OBJECT',
+              properties: {
+                merchant: { type: 'STRING' },
+                date: { type: 'STRING' },
+                time: { type: 'STRING' },
+                amount: { type: 'NUMBER' },
+                vat: { type: 'NUMBER' },
+                category: { type: 'STRING', enum: CATEGORIES },
+                memo: { type: 'STRING' }
+              },
+              required: ['merchant', 'date', 'time', 'amount', 'vat', 'category', 'memo']
+            }
+          }
+        })
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `API 오류 (${response.status})`);
+      }
+
+      const data = await response.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('AI 응답을 해석할 수 없습니다.');
+      return JSON.parse(text);
+    }
+
+    // ==========================================
+    // 5. Review Section & Filtering
+    // ==========================================
+    function renderReviewCards() {
+      const section = document.getElementById('reviewSection');
+      const container = document.getElementById('reviewCardsContainer');
+
+      const items = expenses.filter(e => recentExtractedIds.includes(e.id));
+      if (items.length === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+
+      section.classList.remove('hidden');
+      container.innerHTML = items.map(item => `
+        <div class="bg-white rounded-xl p-3.5 border border-indigo-200 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <input type="text" value="${escapeHtml(item.merchant)}" onchange="quickUpdateField('${item.id}', 'merchant', this.value)" class="font-bold text-slate-900 text-sm border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:outline-none w-full py-0.5" />
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 shrink-0">AI 추출</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <span class="text-slate-400 block text-[10px]">거래일자</span>
+              <input type="date" value="${item.date}" onchange="quickUpdateField('${item.id}', 'date', this.value)" class="w-full border border-slate-200 rounded-lg px-2 py-1 text-slate-700 mt-0.5" />
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px]">합계금액 (원)</span>
+              <input type="number" value="${item.amount}" onchange="quickUpdateField('${item.id}', 'amount', Number(this.value))" class="w-full border border-slate-200 rounded-lg px-2 py-1 text-slate-900 font-bold mt-0.5" />
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <select onchange="quickUpdateField('${item.id}', 'category', this.value)" class="text-xs font-semibold rounded-lg border border-slate-200 px-2.5 py-1.5 bg-slate-50 text-slate-800 w-full">
+              ${CATEGORIES.map(c => `<option value="${c}" ${c === item.category ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+            <button onclick="openEditModal('${item.id}')" class="text-xs text-indigo-600 hover:underline shrink-0 px-2 py-1 font-medium">상세수정</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function closeReviewSection() {
+      recentExtractedIds = [];
+      document.getElementById('reviewSection').classList.add('hidden');
+    }
+
+    function quickUpdateField(id, field, value) {
+      const idx = expenses.findIndex(e => e.id === id);
+      if (idx === -1) return;
+      expenses[idx][field] = value;
+      if (field === 'amount') {
+        const amt = Number(value) || 0;
+        expenses[idx].vat = Math.round(amt - (amt / 1.1));
+      }
+      saveToStorage();
+      renderAll();
+      showToast('수정 내용이 반영되었습니다.', '✅');
+    }
+
+    function onMonthFilterChange() {
+      if (document.getElementById('filterMonth').value) document.getElementById('filterDate').value = '';
+      renderAll();
+    }
+
+    function onDateFilterChange() {
+      if (document.getElementById('filterDate').value) document.getElementById('filterMonth').value = '';
+      renderAll();
+    }
+
+    function resetFilters() {
+      document.getElementById('filterMonth').value = '';
+      document.getElementById('filterDate').value = '';
+      document.getElementById('filterCategory').value = 'ALL';
+      document.getElementById('filterSearch').value = '';
+      document.getElementById('sortOrder').value = 'date_desc';
+      renderAll();
+    }
+
+    function getFilteredExpenses() {
+      const monthVal = document.getElementById('filterMonth').value;
+      const dateVal = document.getElementById('filterDate').value;
+      const catVal = document.getElementById('filterCategory').value;
+      const searchVal = document.getElementById('filterSearch').value.trim().toLowerCase();
+      const sortVal = document.getElementById('sortOrder').value;
+
+      let list = expenses.filter(item => {
+        if (monthVal && !item.date.startsWith(monthVal)) return false;
+        if (dateVal && item.date !== dateVal) return false;
+        if (catVal !== 'ALL' && item.category !== catVal) return false;
+        if (searchVal) {
+          const hay = `${item.merchant} ${item.memo} ${item.category}`.toLowerCase();
+          if (!hay.includes(searchVal)) return false;
+        }
+        return true;
+      });
+
+      list.sort((a, b) => {
+        const dtA = `${a.date} ${a.time || '00:00'}`;
+        const dtB = `${b.date} ${b.time || '00:00'}`;
+        if (sortVal === 'date_desc') return dtB.localeCompare(dtA);
+        if (sortVal === 'date_asc') return dtA.localeCompare(dtB);
+        if (sortVal === 'amount_desc') return b.amount - a.amount;
+        if (sortVal === 'amount_asc') return a.amount - b.amount;
+        return 0;
+      });
+
+      return list;
+    }
+
+    function renderAll() {
+      const filtered = getFilteredExpenses();
+      updateKPIs(filtered);
+      renderDesktopTable(filtered);
+      renderMobileCards(filtered);
+      renderCharts(filtered);
+      updateSelectionUI(filtered);
+
+      const emptyState = document.getElementById('emptyState');
+      if (filtered.length === 0) {
+        emptyState.classList.remove('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+      }
+
+      document.getElementById('filteredBadge').textContent = `${filtered.length}건`;
+      refreshIcons();
+    }
+
+    function updateKPIs(list) {
+      const totalAmount = list.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+      const totalVat = list.reduce((sum, item) => sum + (Number(item.vat) || 0), 0);
+
+      document.getElementById('kpiTotalAmount').textContent = `${formatComma(totalAmount)}원`;
+      document.getElementById('kpiTotalCount').textContent = `총 ${list.length}건`;
+      document.getElementById('kpiTotalVat').textContent = `${formatComma(totalVat)}원`;
+
+      if (list.length === 0) {
+        document.getElementById('kpiTopCategory').textContent = '최다 항목: -';
+      } else {
+        const catSums = {};
+        list.forEach(i => { catSums[i.category] = (catSums[i.category] || 0) + i.amount; });
+        const topCat = Object.entries(catSums).sort((a, b) => b[1] - a[1])[0];
+        document.getElementById('kpiTopCategory').textContent = `최다 지출: ${topCat[0]} (${formatComma(topCat[1])}원)`;
+      }
+    }
+
+    function renderDesktopTable(list) {
+      const tbody = document.getElementById('desktopTableBody');
+      const groupByDate = document.getElementById('groupByDateToggle').checked;
+
+      if (list.length === 0) {
+        tbody.innerHTML = '';
+        return;
+      }
+
+      if (!groupByDate) {
+        tbody.innerHTML = list.map(item => buildDesktopRowHTML(item)).join('');
+        return;
+      }
+
+      const groups = groupListByDate(list);
+      let html = '';
+      groups.forEach(g => {
+        html += `
+          <tr class="bg-indigo-50/60 border-y border-indigo-100">
+            <td colspan="9" class="py-2 px-4">
+              <div class="flex items-center justify-between text-xs font-bold text-indigo-950">
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="calendar" class="w-3.5 h-3.5 text-indigo-600"></i>
+                  ${g.date} (${getKoreanWeekday(g.date)}) · ${g.items.length}건
+                </span>
+                <span>일일 소계: ${formatComma(g.totalAmount)}원 (부가세 ${formatComma(g.totalVat)}원)</span>
+              </div>
+            </td>
+          </tr>
+        `;
+        html += g.items.map(item => buildDesktopRowHTML(item)).join('');
+      });
+      tbody.innerHTML = html;
+    }
+
+    function buildDesktopRowHTML(item) {
+      const supply = Math.max(0, item.amount - item.vat);
+      const color = CATEGORY_COLORS[item.category] || CATEGORY_COLORS['기타'];
+      const checked = selectedIds.has(item.id) ? 'checked' : '';
+
+      return `
+        <tr class="hover:bg-slate-50/90 transition">
+          <td class="py-3 px-4">
+            <input type="checkbox" ${checked} onchange="toggleSelectItem('${item.id}', this.checked)" class="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap text-slate-600 text-xs">
+            <div class="font-medium text-slate-800">${escapeHtml(item.date)}</div>
+            <div class="text-slate-400">${escapeHtml(item.time || '')}</div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            <select onchange="quickUpdateField('${item.id}', 'category', this.value)" style="background-color:${color.bg}; color:${color.text};" class="text-xs font-bold rounded-lg px-2.5 py-1.5 border-0 cursor-pointer focus:ring-2 focus:ring-indigo-500">
+              ${CATEGORIES.map(c => `<option value="${c}" ${c === item.category ? 'selected' : ''} style="background:#fff; color:#0f172a;">${c}</option>`).join('')}
+            </select>
+          </td>
+          <td class="py-3 px-3 font-semibold text-slate-900">
+            <div class="flex items-center gap-1.5">
+              <span>${escapeHtml(item.merchant)}</span>
+              ${item.source === 'ai' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-medium">AI</span>' : ''}
+            </div>
+          </td>
+          <td class="py-3 px-3 text-slate-500 text-xs max-w-[200px] truncate" title="${escapeHtml(item.memo)}">
+            ${escapeHtml(item.memo || '-')}
+          </td>
+          <td class="py-3 px-3 text-right whitespace-nowrap text-slate-600">${formatComma(supply)}원</td>
+          <td class="py-3 px-3 text-right whitespace-nowrap text-slate-500">${formatComma(item.vat)}원</td>
+          <td class="py-3 px-3 text-right whitespace-nowrap font-bold text-slate-900">${formatComma(item.amount)}원</td>
+          <td class="py-3 px-4 text-center whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button onclick="openEditModal('${item.id}')" class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition" title="수정">
+                <i data-lucide="pencil" class="w-4 h-4"></i>
+              </button>
+              <button onclick="deleteExpense('${item.id}')" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition" title="삭제">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+
+    function renderMobileCards(list) {
+      const container = document.getElementById('mobileCardList');
+      const groupByDate = document.getElementById('groupByDateToggle').checked;
+
+      if (list.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+
+      if (!groupByDate) {
+        container.innerHTML = list.map(item => buildMobileCardHTML(item)).join('');
+        return;
+      }
+
+      const groups = groupListByDate(list);
+      let html = '';
+      groups.forEach(g => {
+        html += `
+          <div class="bg-indigo-50/80 px-4 py-2 flex items-center justify-between text-xs font-bold text-indigo-950">
+            <span>${g.date} (${getKoreanWeekday(g.date)}) · ${g.items.length}건</span>
+            <span>${formatComma(g.totalAmount)}원</span>
+          </div>
+        `;
+        html += g.items.map(item => buildMobileCardHTML(item)).join('');
+      });
+      container.innerHTML = html;
+    }
+
+    function buildMobileCardHTML(item) {
+      const color = CATEGORY_COLORS[item.category] || CATEGORY_COLORS['기타'];
+      const checked = selectedIds.has(item.id) ? 'checked' : '';
+
+      return `
+        <div class="p-4 bg-white space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <input type="checkbox" ${checked} onchange="toggleSelectItem('${item.id}', this.checked)" class="mt-1 rounded text-indigo-600 w-4 h-4 shrink-0" />
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-slate-900 text-sm truncate">${escapeHtml(item.merchant)}</span>
+                  ${item.source === 'ai' ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-600 font-semibold shrink-0">AI</span>' : ''}
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(item.date)} ${escapeHtml(item.time || '')}</div>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-extrabold text-base text-slate-900">${formatComma(item.amount)}원</div>
+              <div class="text-[11px] text-slate-400">VAT ${formatComma(item.vat)}원</div>
+            </div>
+          </div>
+
+          ${item.memo ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5">${escapeHtml(item.memo)}</p>` : ''}
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <select onchange="quickUpdateField('${item.id}', 'category', this.value)" style="background-color:${color.bg}; color:${color.text};" class="text-xs font-bold rounded-lg px-2.5 py-1.5 border-0 min-h-[36px]">
+              ${CATEGORIES.map(c => `<option value="${c}" ${c === item.category ? 'selected' : ''} style="background:#fff; color:#0f172a;">${c}</option>`).join('')}
+            </select>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openEditModal('${item.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 min-h-[36px]">수정</button>
+              <button onclick="deleteExpense('${item.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 min-h-[36px]">삭제</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==========================================
+    // 6. Charts
+    // ==========================================
+    function toggleCharts() {
+      const body = document.getElementById('chartsBody');
+      const label = document.getElementById('toggleChartLabel');
+      const icon = document.getElementById('toggleChartIcon');
+      const isHidden = body.classList.toggle('hidden');
+      label.textContent = isHidden ? '차트 펼치기' : '차트 접기';
+      icon.setAttribute('data-lucide', isHidden ? 'chevron-down' : 'chevron-up');
+      refreshIcons();
+    }
+
+    function setTrendMode(mode) {
+      trendMode = mode;
+      const dailyBtn = document.getElementById('trendDailyBtn');
+      const monthlyBtn = document.getElementById('trendMonthlyBtn');
+      if (mode === 'daily') {
+        dailyBtn.className = 'px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm';
+        monthlyBtn.className = 'px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900';
+      } else {
+        monthlyBtn.className = 'px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm';
+        dailyBtn.className = 'px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900';
+      }
+      renderCharts(getFilteredExpenses());
+    }
+
+    function renderCharts(list) {
+      if (!window.Chart) return;
+      const catTotals = {};
+      list.forEach(item => {
+        catTotals[item.category] = (catTotals[item.category] || 0) + item.amount;
+      });
+
+      const sortedCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+      const catLabels = sortedCats.length ? sortedCats.map(c => c[0]) : ['데이터 없음'];
+      const catValues = sortedCats.length ? sortedCats.map(c => c[1]) : [1];
+      const catColors = sortedCats.length
+        ? sortedCats.map(c => (CATEGORY_COLORS[c[0]] || CATEGORY_COLORS['기타']).chart)
+        : ['#e2e8f0'];
+
+      const ctxCat = document.getElementById('categoryChart').getContext('2d');
+      if (categoryChartInstance) categoryChartInstance.destroy();
+
+      categoryChartInstance = new Chart(ctxCat, {
+        type: 'doughnut',
+        data: {
+          labels: catLabels,
+          datasets: [{
+            data: catValues,
+            backgroundColor: catColors,
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { boxWidth: 12, font: { size: 11, family: 'Pretendard' } }
+            },
+            tooltip: {
+              callbacks: {
+                label: ctx => {
+                  if (!sortedCats.length) return ' 내역 없음';
+                  const val = ctx.raw || 0;
+                  const sum = catValues.reduce((a, b) => a + b, 0);
+                  const pct = sum ? ((val / sum) * 100).toFixed(1) : 0;
+                  return ` ${ctx.label}: ${formatComma(val)}원 (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+
+      const grouped = {};
+      list.forEach(item => {
+        const key = trendMode === 'monthly' ? item.date.slice(0, 7) : item.date;
+        grouped[key] = (grouped[key] || 0) + item.amount;
+      });
+
+      const keys = Object.keys(grouped).sort();
+      const vals = keys.map(k => grouped[k]);
+
+      const ctxTrend = document.getElementById('trendChart').getContext('2d');
+      if (trendChartInstance) trendChartInstance.destroy();
+
+      trendChartInstance = new Chart(ctxTrend, {
+        type: 'bar',
+        data: {
+          labels: keys.length ? keys : ['데이터 없음'],
+          datasets: [{
+            label: '지출 금액 (원)',
+            data: vals.length ? vals : [0],
+            backgroundColor: '#4f46e5',
+            borderRadius: 6,
+            maxBarThickness: 36
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: { label: ctx => ` ${formatComma(ctx.raw || 0)}원` }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: { font: { size: 11 }, callback: v => formatComma(v) + '원' },
+              grid: { color: '#f1f5f9' }
+            },
+            x: {
+              ticks: { font: { size: 11 } },
+              grid: { display: false }
+            }
+          }
+        }
+      });
+    }
+
+    // ==========================================
+    // 7. CRUD & Actions
+    // ==========================================
+    function openManualModal() {
+      document.getElementById('modalTitle').textContent = '지출 내역 직접 입력';
+      document.getElementById('editId').value = '';
+      document.getElementById('fieldMerchant').value = '';
+      document.getElementById('fieldCategory').value = '식비';
+      document.getElementById('fieldDate').value = getTodayISO();
+      document.getElementById('fieldTime').value = '12:00';
+      document.getElementById('fieldAmount').value = '';
+      document.getElementById('fieldVat').value = '';
+      document.getElementById('fieldMemo').value = '';
+      document.getElementById('expenseModal').classList.remove('hidden');
+    }
+
+    function openEditModal(id) {
+      const item = expenses.find(e => e.id === id);
+      if (!item) return;
+
+      document.getElementById('modalTitle').textContent = '지출 내역 수정';
+      document.getElementById('editId').value = item.id;
+      document.getElementById('fieldMerchant').value = item.merchant;
+      document.getElementById('fieldCategory').value = item.category;
+      document.getElementById('fieldDate').value = item.date;
+      document.getElementById('fieldTime').value = item.time || '12:00';
+      document.getElementById('fieldAmount').value = formatComma(item.amount);
+      document.getElementById('fieldVat').value = formatComma(item.vat);
+      document.getElementById('fieldMemo').value = item.memo || '';
+      document.getElementById('expenseModal').classList.remove('hidden');
+    }
+
+    function closeExpenseModal() {
+      document.getElementById('expenseModal').classList.add('hidden');
+    }
+
+    function onAmountInput(input) {
+      formatNumberInput(input);
+      const amt = parseNumber(input.value);
+      const vatField = document.getElementById('fieldVat');
+      if (amt > 0) {
+        vatField.value = formatComma(Math.round(amt - (amt / 1.1)));
+      } else {
+        vatField.value = '';
+      }
+    }
+
+    function autoCalcVat() {
+      const amt = parseNumber(document.getElementById('fieldAmount').value);
+      document.getElementById('fieldVat').value = formatComma(Math.round(amt - (amt / 1.1)));
+    }
+
+    function saveExpenseForm(e) {
+      e.preventDefault();
+      const editId = document.getElementById('editId').value;
+      const merchant = document.getElementById('fieldMerchant').value.trim();
+      const category = document.getElementById('fieldCategory').value;
+      const date = document.getElementById('fieldDate').value;
+      const time = document.getElementById('fieldTime').value || '12:00';
+      const amount = parseNumber(document.getElementById('fieldAmount').value);
+      const vat = parseNumber(document.getElementById('fieldVat').value);
+      const memo = document.getElementById('fieldMemo').value.trim();
+
+      if (!merchant || !date || amount <= 0) {
+        showToast('가맹점명, 거래 일자, 금액을 올바르게 입력해주세요.', '⚠️');
+        return;
+      }
+
+      if (editId) {
+        const idx = expenses.findIndex(item => item.id === editId);
+        if (idx !== -1) {
+          expenses[idx] = { ...expenses[idx], merchant, category, date, time, amount, vat, memo };
+        }
+        showToast('지출 내역이 수정되었습니다.', '✅');
+      } else {
+        expenses.unshift({
+          id: 'exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          merchant, category, date, time, amount, vat, memo, source: 'manual'
+        });
+        showToast('새 지출 내역이 등록되었습니다.', '✅');
+      }
+
+      saveToStorage();
+      closeExpenseModal();
+      renderReviewCards();
+      renderAll();
+    }
+
+    function deleteExpense(id) {
+      if (!confirm('이 지출 내역을 삭제하시겠습니까?')) return;
+      expenses = expenses.filter(e => e.id !== id);
+      selectedIds.delete(id);
+      recentExtractedIds = recentExtractedIds.filter(rid => rid !== id);
+      saveToStorage();
+      renderReviewCards();
+      renderAll();
+      showToast('내역이 삭제되었습니다.', '🗑️');
+    }
+
+    function toggleSelectItem(id, checked) {
+      if (checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+      updateSelectionUI(getFilteredExpenses());
+    }
+
+    function toggleSelectAll(checked) {
+      const filtered = getFilteredExpenses();
+      if (checked) filtered.forEach(item => selectedIds.add(item.id));
+      else filtered.forEach(item => selectedIds.delete(item.id));
+      renderAll();
+    }
+
+    function updateSelectionUI(filtered) {
+      const btn = document.getElementById('deleteSelectedBtn');
+      const countSpan = document.getElementById('selectedCount');
+      const selectAllCb = document.getElementById('selectAllCheckbox');
+
+      if (selectedIds.size > 0) {
+        btn.classList.remove('hidden');
+        countSpan.textContent = selectedIds.size;
+      } else {
+        btn.classList.add('hidden');
+      }
+
+      if (selectAllCb) {
+        selectAllCb.checked = filtered.length > 0 && filtered.every(item => selectedIds.has(item.id));
+      }
+    }
+
+    function deleteSelected() {
+      if (selectedIds.size === 0) return;
+      if (!confirm(`선택한 ${selectedIds.size}건의 지출 내역을 삭제하시겠습니까?`)) return;
+      expenses = expenses.filter(e => !selectedIds.has(e.id));
+      selectedIds.clear();
+      saveToStorage();
+      renderReviewCards();
+      renderAll();
+      showToast('선택한 내역이 삭제되었습니다.', '🗑️');
+    }
+
+    function clearAllData() {
+      if (expenses.length === 0) return;
+      if (!confirm('저장된 모든 지출 내역을 초기화하시겠습니까?')) return;
+      expenses = [];
+      selectedIds.clear();
+      recentExtractedIds = [];
+      saveToStorage();
+      renderReviewCards();
+      renderAll();
+      showToast('모든 데이터가 초기화되었습니다.', '🧹');
+    }
+
+    // ==========================================
+    // 8. Excel Export
+    // ==========================================
+    function exportToExcel() {
+      if (!window.XLSX) {
+        showToast('엑셀 라이브러리를 불러오는 중입니다. 잠시 후 다시 시도해주세요.', '⏳');
+        return;
+      }
+      const list = getFilteredExpenses();
+      if (list.length === 0) {
+        showToast('내보낼 지출 내역이 없습니다.', '⚠️');
+        return;
+      }
+
+      const detailRows = list.map((item, idx) => {
+        const supply = Math.max(0, item.amount - item.vat);
+        return {
+          '번호': idx + 1,
+          '거래일자': item.date,
+          '거래시간': item.time || '12:00',
+          '지출항목': item.category,
+          '가맹점명': item.merchant,
+          '품목/메모': item.memo || '',
+          '공급가액(원)': supply,
+          '부가세_VAT(원)': item.vat,
+          '합계금액(원)': item.amount,
+          '등록방식': item.source === 'ai' ? '영수증 AI인식' : '직접입력'
+        };
+      });
+
+      const totalSupply = detailRows.reduce((s, r) => s + r['공급가액(원)'], 0);
+      const totalVat = detailRows.reduce((s, r) => s + r['부가세_VAT(원)'], 0);
+      const totalAmount = detailRows.reduce((s, r) => s + r['합계금액(원)'], 0);
+
+      detailRows.push({
+        '번호': '', '거래일자': '총 합계', '거래시간': '', '지출항목': `${list.length}건`,
+        '가맹점명': '', '품목/메모': '', '공급가액(원)': totalSupply,
+        '부가세_VAT(원)': totalVat, '합계금액(원)': totalAmount, '등록방식': ''
+      });
+
+      const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+      wsDetail['!cols'] = [
+        { wch: 6 }, { wch: 13 }, { wch: 9 }, { wch: 13 }, { wch: 22 },
+        { wch: 24 }, { wch: 15 }, { wch: 15 }, { wch: 16 }, { wch: 14 }
+      ];
+
+      const summaryRows = CATEGORIES.map(cat => {
+        const catItems = list.filter(i => i.category === cat);
+        const sumAmt = catItems.reduce((s, i) => s + i.amount, 0);
+        const sumVat = catItems.reduce((s, i) => s + i.vat, 0);
+        const sumSupply = Math.max(0, sumAmt - sumVat);
+        const ratio = totalAmount > 0 ? Number(((sumAmt / totalAmount) * 100).toFixed(1)) : 0;
+        return {
+          '지출항목': cat, '건수': catItems.length,
+          '공급가액_합계(원)': sumSupply, '부가세_합계(원)': sumVat,
+          '총_지출금액(원)': sumAmt, '비중(%)': ratio
+        };
+      });
+
+      summaryRows.push({
+        '지출항목': '전체 합계', '건수': list.length,
+        '공급가액_합계(원)': totalSupply, '부가세_합계(원)': totalVat,
+        '총_지출금액(원)': totalAmount, '비중(%)': 100.0
+      });
+
+      const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+      wsSummary['!cols'] = [{ wch: 15 }, { wch: 8 }, { wch: 18 }, { wch: 16 }, { wch: 18 }, { wch: 10 }];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsDetail, '지출내역_상세');
+      XLSX.utils.book_append_sheet(wb, wsSummary, '항목별_정산요약');
+
+      const today = getTodayISO();
+      XLSX.writeFile(wb, `경비정산_지출내역_${today}.xlsx`);
+      showToast('엑셀 파일(.xlsx) 다운로드가 시작되었습니다.', '📊');
+    }
+
+    // ==========================================
+    // 9. Sample Demo Data & Utils
+    // ==========================================
+    function loadSampleData() {
+      const today = new Date();
+      const fmtOffset = (daysAgo) => {
+        const d = new Date(today);
+        d.setDate(d.getDate() - daysAgo);
+        const offset = d.getTimezoneOffset() * 60000;
+        return new Date(d.getTime() - offset).toISOString().slice(0, 10);
+      };
+
+      const samples = [
+        { merchant: '본죽&비빔밥 여의도점', date: fmtOffset(0), time: '12:25', amount: 24000, vat: 2182, category: '식비', memo: '점심 식대 (2인)', source: 'ai' },
+        { merchant: '스타벅스 여의도역점', date: fmtOffset(0), time: '13:15', amount: 9500, vat: 864, category: '카페·간식', memo: '아이스 아메리카노 2잔', source: 'ai' },
+        { merchant: '카카오T 택시', date: fmtOffset(1), time: '19:40', amount: 14800, vat: 1345, category: '교통', memo: '외근 복귀 택시비', source: 'ai' },
+        { merchant: '교보문고 광화문점', date: fmtOffset(2), time: '15:10', amount: 32000, vat: 2909, category: '교육·도서', memo: '업무 참고 서적 구입', source: 'ai' }
+      ].map(s => ({
+        ...s,
+        id: 'exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }));
+
+      expenses = [...samples, ...expenses];
+      saveToStorage();
+      renderAll();
+      showToast('샘플 영수증 내역 4건이 추가되었습니다.', '✨');
+    }
+
+    function groupListByDate(list) {
+      const map = new Map();
+      list.forEach(item => {
+        if (!map.has(item.date)) {
+          map.set(item.date, { date: item.date, items: [], totalAmount: 0, totalVat: 0 });
+        }
+        const g = map.get(item.date);
+        g.items.push(item);
+        g.totalAmount += item.amount;
+        g.totalVat += item.vat;
+      });
+      return Array.from(map.values());
+    }
+
+    function getKoreanWeekday(dateStr) {
+      const days = ['일', '월', '화', '수', '목', '금', '토'];
+      const d = new Date(dateStr + 'T00:00:00');
+      return isNaN(d.getTime()) ? '' : days[d.getDay()];
+    }
+
+    function formatComma(num) {
+      return (Number(num) || 0).toLocaleString('ko-KR');
+    }
+
+    function parseNumber(str) {
+      return Number(String(str || '').replace(/[^\d]/g, '')) || 0;
+    }
+
+    function formatNumberInput(input) {
+      const raw = parseNumber(input.value);
+      input.value = raw > 0 ? formatComma(raw) : '';
+    }
+
+    function normalizeDate(str) {
+      if (!str) return getTodayISO();
+      const m = String(str).match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+      if (m) {
+        return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      }
+      return getTodayISO();
+    }
+
+    function normalizeTime(str) {
+      if (!str) return '12:00';
+      const m = String(str).match(/(\d{1,2}):(\d{2})/);
+      if (m) {
+        return `${m[1].padStart(2, '0')}:${m[2]}`;
+      }
+      return '12:00';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimer = null;
+    function showToast(msg, icon = '✅') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      document.getElementById('toastIcon').textContent = icon;
+      toast.classList.remove('translate-x-full', 'opacity-0');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('translate-x-full', 'opacity-0');
+      }, 3200);
+    }
+  </script>
+</body>
+</html>
